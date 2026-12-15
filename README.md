@@ -18,17 +18,36 @@ winget install --id Typst.Typst
 
 For other installation options, see the [official Typst installation guide](https://github.com/typst/typst#installation).
 
-## Compile the report
+## Build locally
 
-After installing the Typst CLI, run:
+After installing the Typst CLI, build the PDF and the HTML webpage with:
 
 ```sh
-./watch.sh
+./build.sh
 ```
 
-Pushing to the `releases` branch runs GitHub Actions to compile `main.pdf` and
-attach it to a dated GitHub Release. Each successful workflow run creates a
-separate release.
+The outputs are `build/main.pdf` and `build/site/index.html`. The HTML export
+uses Typst's experimental HTML feature, so its web layout differs from the
+IEEE-style paged PDF and may change as Typst develops HTML support.
+
+## Publish the report
+
+The `Publish report PDF` workflow runs when `releases` advances. It builds both
+formats, attaches the PDF to a dated GitHub Release, and deploys the HTML page
+to GitHub Pages. To publish the current `main` branch, commit all changes and
+run this Bash script on macOS or Linux:
+
+```sh
+./publish.sh
+```
+
+The script pushes `main` to `origin/main`, then fast-forwards
+`origin/releases` to that same commit. A non-fast-forward push stops safely;
+merge the desired `main` changes into `releases` and push that branch to
+trigger the workflow manually.
+
+Once GitHub Pages is enabled for the repository, the webpage will be at
+https://cs6341-robotics-group5.github.io/final-report-typst/.
 
 The script searches the repository's `fonts/` directory, so the report's
-fonts are available on Linux, macOS, and Windows without a system install.
+fonts are available without a system install.

@@ -6,17 +6,21 @@ on:
 
 permissions:
   contents: write
+  pages: read
 
 jobs:
-  publish:
+  build:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
 
       - uses: typst-community/setup-typst@v5
 
-      - name: Compile report
-        run: typst compile --font-path fonts main.typ main.pdf
+      - name: Build PDF and website
+        run: ./build.sh
+
+      - name: Configure GitHub Pages
+        uses: actions/configure-pages@v5
 
       - name: Publish GitHub Release
         env:
@@ -24,6 +28,25 @@ jobs:
           RUN_NUMBER: ${{ github.run_number }}
         run: |
           tag="report-$(date -u +%Y%m%d)-${RUN_NUMBER}"
-          gh release create "$tag" main.pdf \
+          gh release create "$tag" build/main.pdf \
             --title "Report PDF ($tag)" \
             --notes "Compiled from commit $GITHUB_SHA on the releases branch."
+
+      - name: Upload website artifact
+        uses: actions/upload-pages-artifact@v4
+        with:
+          path: build/site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy website
+        id: deployment
+        uses: actions/deploy-pages@v4
