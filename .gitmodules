@@ -1,0 +1,6 @@
+[submodule "MEGA-RESOURCES/python-opencv-messaround"]
+	path = MEGA-RESOURCES/python-opencv-messaround
+	url = https://github.com/CS6341-Robotics-Group5/python-opencv-messaround
+[submodule "MEGA-RESOURCES/so101-rl"]
+	path = MEGA-RESOURCES/so101-rl
+	url = https://github.com/CS6341-Robotics-Group5/so101-rl
