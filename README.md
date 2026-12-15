@@ -26,15 +26,15 @@ After installing the Typst CLI, build the PDF and the HTML webpage with:
 ./build.sh
 ```
 
-The outputs are `build/main.pdf` and `build/site/index.html`. The HTML export
-uses Typst's experimental HTML feature, so its web layout differs from the
-IEEE-style paged PDF and may change as Typst develops HTML support.
+The outputs are `build/main.pdf` and the site under `build/site/`. The site
+embeds the compiled PDF in the browser at `index.html`; the Typst HTML export is
+also available as `report.html`.
 
 ## Publish the report
 
-The `Publish report PDF` workflow runs when `releases` advances. It builds both
-formats, attaches the PDF to a dated GitHub Release, and deploys the HTML page
-to GitHub Pages. To publish the current `main` branch, commit all changes and
+The `Publish report PDF` workflow runs when `releases` advances. It builds the
+PDF and site, attaches the PDF to a dated GitHub Release, and deploys the PDF
+viewer to GitHub Pages. To publish the current `main` branch, commit all changes and
 run this Bash script on macOS or Linux:
 
 ```sh
