@@ -1,6 +1,16 @@
 #import "@preview/bamdone-ieeeconf:0.1.4": ieee
 
-#show: ieee.with(
+#show: if sys.inputs.at("format", default: "paged") == "html" {
+  it => {
+    html.elem("style")[body { font-family: system-ui, sans-serif; line-height: 1.6; max-width: 1100px; margin: 0 auto; padding: 1.5rem; } img { max-width: 100%; height: auto; } figure { margin: 2rem 0; } table { max-width: 100%; overflow-x: auto; display: block; border-collapse: collapse; } th, td { padding: 0.4rem 0.6rem; border-bottom: 1px solid lightgray; } h2, h3 { line-height: 1.25; margin-top: 2rem; }]
+    html.elem("header", attrs: (style: "border-bottom: 1px solid lightgray; margin-bottom: 2rem; padding-bottom: 1rem;"))[
+      #html.elem("h1")[Failure-Guided Sim2Real2Sim on a Low-Cost Manipulator]
+      #html.elem("p")[Yusuf Shaikh, Joshua Purushothaman, Nazia Shehnaz Joynab, and Hammad Omar · The University of Texas at Dallas]
+    ]
+    it
+  }
+} else {
+  ieee.with(
     title: [Failure-Guided Sim2Real2Sim on a Low-Cost #linebreak() Manipulator],
     authors: (
       (given: "Yusuf", surname: "Shaikh", email: [Yusuf.Shaikh], affiliation: 1,),
@@ -16,7 +26,8 @@
     bibliography: bibliography("refs.bib"),
     paper-size: "us-letter",
     draft: false,
-)
+  )
+}
 
 
 #show link: set text(fill: black)
@@ -249,3 +260,7 @@ where $kappa(D) = e^(-D/(5 "cm")) + e^(-D/(1 "cm"))$, $Delta D_t = D_(t-1) - D_t
 == Next Steps
 
 All results so far come from simulation. We will (i) commission the arm and camera against these criteria, (ii) compare 20–30 real trials per level with the simulator’s predictions, (iii) retrain L1 with hardware errors, and (iv) replay real failures in simulation to refine $p(xi)$ (Sim2Real2Sim).
+
+#if sys.inputs.at("format", default: "paged") == "html" {
+  bibliography("refs.bib", style: "ieee")
+}
