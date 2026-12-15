@@ -25,9 +25,13 @@ jobs:
           RUN_NUMBER: ${{ github.run_number }}
         run: |
           tag="report-$(date -u +%Y%m%d)-${RUN_NUMBER}"
-          gh release create "$tag" build/main.pdf \
-            --title "Report PDF ($tag)" \
-            --notes "Compiled from commit $GITHUB_SHA on the releases branch."
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" build/main.pdf --clobber
+          else
+            gh release create "$tag" build/main.pdf \
+              --title "Report PDF ($tag)" \
+              --notes "Compiled from commit $GITHUB_SHA on the releases branch."
+          fi
 
       - name: Upload website artifact
         uses: actions/upload-pages-artifact@v4
