@@ -49,5 +49,12 @@ trigger the workflow manually.
 Once GitHub Pages is enabled for the repository, the webpage will be at
 https://cs6341-robotics-group5.github.io/final-report-typst/.
 
+**Pages prerequisite:** this repository is private, and GitHub currently
+rejects Pages enablement for it on the connected plan. GitHub Free supports
+Pages for public repositories; private repositories require an eligible paid
+plan. A Pages site is publicly accessible, so making this repository public
+would also expose its full Git history. Resolve this in the repository or
+organization settings before running `./publish.sh`.
+
 The script searches the repository's `fonts/` directory, so the report's
 fonts are available without a system install.
