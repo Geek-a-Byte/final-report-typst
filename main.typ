@@ -1,5 +1,5 @@
 #import "@preview/bamdone-ieeeconf:0.1.4": ieee
-
+// This is from before rewriting it to just talk about the vial task
 #let report-abstract = [
   Can failed robot trials improve a policy trained in simulation? We studied three tasks on a low-cost SO-101 arm. For tube placement, we recreated hardware failures in MuJoCo and trained on variations of those scenes. On simulated variations of logged failures, this policy placed 73.0% of tubes, versus 66.5% for simulated-failure training and 56.0% for uniform sampling. On random test scenes, it scored 61.5%, below both alternatives. Physical trials also showed that calibration shifts changed where the gripper landed. In simulated sling puck, time away from the gate limited the value of predicting an opponent’s shot. In simulated push puzzles, three of four skills retained at least 82.6% success under modeled hardware errors. The results motivate testing whether combining random scenes and failure cases improves placement on the physical arm.
 ]
