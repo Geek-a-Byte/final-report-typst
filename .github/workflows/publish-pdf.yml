@@ -19,9 +19,6 @@ jobs:
       - name: Build PDF and website
         run: ./build.sh
 
-      - name: Configure GitHub Pages
-        uses: actions/configure-pages@v5
-
       - name: Publish GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -47,6 +44,16 @@ jobs:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
+      - name: Configure GitHub Pages
+        id: pages
+        uses: actions/configure-pages@v5
+        continue-on-error: true
+
+      - name: Report unavailable Pages configuration
+        if: steps.pages.outcome != 'success'
+        run: echo "GitHub Pages is not enabled; the PDF release was still published."
+
       - name: Deploy website
         id: deployment
+        if: steps.pages.outcome == 'success'
         uses: actions/deploy-pages@v4
