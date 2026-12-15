@@ -1,0 +1,29 @@
+name: Publish report PDF
+
+on:
+  push:
+    branches: [releases]
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: typst-community/setup-typst@v5
+
+      - name: Compile report
+        run: typst compile --font-path fonts main.typ main.pdf
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_NUMBER: ${{ github.run_number }}
+        run: |
+          tag="report-$(date -u +%Y%m%d)-${RUN_NUMBER}"
+          gh release create "$tag" main.pdf \
+            --title "Report PDF ($tag)" \
+            --notes "Compiled from commit $GITHUB_SHA on the releases branch."
