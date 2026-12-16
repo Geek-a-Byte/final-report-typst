@@ -1,22 +1,22 @@
 #import "@preview/bamdone-ieeeconf:0.1.4": ieee
-// This is from before rewriting it to just talk about the vial task
-#let report-abstract = [
-  Can failed robot trials improve a policy trained in simulation? We studied three tasks on a low-cost SO-101 arm. For tube placement, we recreated hardware failures in MuJoCo and trained on variations of those scenes. On simulated variations of logged failures, this policy placed 73.0% of tubes, versus 66.5% for simulated-failure training and 56.0% for uniform sampling. On random test scenes, it scored 61.5%, below both alternatives. Physical trials also showed that calibration shifts changed where the gripper landed. In simulated sling puck, time away from the gate limited the value of predicting an opponent’s shot. In simulated push puzzles, three of four skills retained at least 82.6% success under modeled hardware errors. The results motivate testing whether combining random scenes and failure cases improves placement on the physical arm.
-]
+
+#let report-title = [Learning from Real Failures for SO-101 Vial Placement]
+#let report-authors = [Yusuf Shaikh, Joshua Purushothaman, Nazia Shehnaz Joynab, and Hammad Omar · The University of Texas at Dallas]
+#let report-abstract = [Low-cost robot arms often miss placements because their calibration and contact behavior differ from simulation. We study whether logged hardware failures can guide simulation training for a pick-and-place task: grasp a vial lying on a mat, lift and orient it upright, and place it into a rack. A scripted expert generates demonstrations for behavior cloning on a simulated SO-101 arm. We first measure how a camera-and-encoder observation model and a fixed in-hand vial model affect performance. We then compare matched additions of random scenes, simulated failure scenes, and variations of real failures. In one held-out comparison, training on real-failure variations raises simulated success from 57.5% to 73.0% on variations of all logged failures, while reducing success on 400 random scenes from 69.8% to 61.5%. A later mixed-data round provides a promising but variable result: one selected policy reaches 76.5% on the full failure set and 68.8% on random scenes. Physical trials established autonomous placements but also exposed centimetre-scale, position-dependent aim errors; retraining on failure scenes did not correct a measured calibration error. The evidence supports using failures to target policy weaknesses while retaining broad scene coverage, and shows that hardware calibration must be addressed separately from policy training.]
 
 #show: if sys.inputs.at("format", default: "paged") == "html" {
   it => {
     html.elem("style")[body { font-family: system-ui, sans-serif; line-height: 1.6; max-width: 1100px; margin: 0 auto; padding: 1.5rem; } img { max-width: 100%; height: auto; } figure { margin: 2rem 0; } table { max-width: 100%; overflow-x: auto; display: block; border-collapse: collapse; } th, td { padding: 0.4rem 0.6rem; border-bottom: 1px solid lightgray; } h2, h3 { line-height: 1.25; margin-top: 2rem; }]
     html.elem("header", attrs: (style: "border-bottom: 1px solid lightgray; margin-bottom: 2rem; padding-bottom: 1rem;"))[
-      #html.elem("h1")[Failure-Guided Sim2Real2Sim on a Low-Cost Manipulator]
-      #html.elem("p")[Yusuf Shaikh, Joshua Purushothaman, Nazia Shehnaz Joynab, and Hammad Omar · The University of Texas at Dallas]
+      #html.elem("h1")[#report-title]
+      #html.elem("p")[#report-authors]
     ]
     html.elem("section")[*Abstract* #report-abstract]
     it
   }
 } else {
   ieee.with(
-    title: [Failure-Guided Sim2Real2Sim on a Low-Cost #linebreak() Manipulator],
+    title: [Learning from Real Failures for #linebreak() SO-101 Vial Placement],
     authors: (
       (given: "Yusuf", surname: "Shaikh", email: [Yusuf.Shaikh], affiliation: 1,),
       (given: "Joshua", surname: "Purushothaman", email: [Joshua.Purushothaman], affiliation: 1,),
@@ -26,7 +26,6 @@
     affiliations: ((name: [The University of Texas at Dallas], address: [Richardson, TX, USA], email-suffix: [utdallas.edu],),),
     disclaimer: [CS 6341: *Group 5*.],
     abstract: report-abstract,
-
     bibliography: bibliography("refs.bib"),
     paper-size: "us-letter",
     draft: false,
@@ -35,163 +34,150 @@
 
 #show link: set text(fill: black)
 
-// Some utility functions
 #let report-figure(data, caption, width: 100%) = figure(
-  image(data, width: width),
-  caption: caption,
-  placement: none,
+  image(data, width: width), caption: caption, placement: none,
 )
 #let report-table(caption, body) = figure(
-  body,
-  kind: table,
-  supplement: [Table],
-  caption: caption,
-  placement: none,
+  body, kind: table, supplement: [Table], caption: caption, placement: none,
 )
 
 = Introduction
 
-Policies trained in simulation can fail on a robot when calibration, sensing, or contact differs from the model. Sim2Real2Sim uses real outcomes to improve later simulations and training @chang2020sim2real2sim. We study this approach on three SO-101 tasks at different stages: tube placement includes physical trials and failure-guided retraining, while sling puck and push puzzles currently have simulation results only.
+Moving an object from a table into a narrow receptacle is a compact but demanding test of robot learning. The arm must approach a small target, close a compliant gripper, lift and rotate the object, and release it with enough clearance to avoid the rack. A policy can appear successful in simulation and still miss on hardware when the camera, arm geometry, servo response, or contact differs from the model.
 
-= Related Work
+We study this gap with a low-cost SO-101 arm and a 50 mL vial. Our question is whether real failures can improve a policy by turning them into new simulation scenes for training. We focus on a single task and report three kinds of evidence separately: simulated policy comparisons, real-arm trials, and replays that diagnose the remaining sim-to-real gap. The main result is a tradeoff. Failure variations improve simulated success near the logged failures, but a policy trained only on those variations loses performance on random scenes. A later experiment that mixes random and failure scenes suggests a way to retain coverage, although the result depends on the selected model and needs further replication.
 
-_Sim-to-real transfer._ Domain randomization varies how scenes look @tobin2017randomization or how objects move @peng2018dynamics during training, so a robot can handle conditions it has not seen before. An asymmetric actor-critic @pinto2018asymmetric gives the training critic the full simulation state, even when the policy sees only camera data. Task 3 uses this approach; Task 2 proposes it. We study how physical trials can guide which scenes to add to training.
+This study follows the sim-to-real-to-sim idea of refining a simulator from real outcomes @chang2020sim2real2sim. Domain randomization varies scene appearance or dynamics to help policies generalize @tobin2017randomization @peng2018dynamics. Our approach instead uses observed failures to place additional training scenes where the current system struggles. Fail2Progress similarly uses real robot failures to generate related simulated experiences, though its sampling method targets mobile manipulation @huang2025fail2progress. Here we use a small, explicit scene perturbation procedure on a low-cost arm and examine both its benefits and its limits.
 
-_Adapting simulation with real data._ SimOpt @chebotar2019simtoreal adjusts simulation settings until simulated and real robot behavior match. Active domain randomization @mehta2019active selects useful training conditions from differences between simulated runs, but does not use hardware results. Sim2Real2Sim @chang2020sim2real2sim improves a coarse simulation using differences between real and simulated outcomes. Task 1 does not estimate physical properties such as friction: without force sensing, failures cannot be reliably traced to those properties, so we adjust only scene details visible to the camera.
+= Task and system
 
-_Learning from real failures._ Fail2Progress @huang2025fail2progress records robot failures and uses a statistical sampling method to generate many similar simulation scenes for mobile manipulation. We use a simpler sampler and ask whether this idea helps with a low-cost arm and fewer trials, where it can be unclear whether a failure came from the policy or the hardware.
+== Vial placement
 
-_Low-cost manipulators._ LeRobot @cadene2024lerobot provides the SO-101 arm and software for learning from human demonstrations. Methods such as Push-T commonly use imitation learning @florence2021implicit, @chi2023diffusion. Here, we train in simulation and use the arm to evaluate policies and collect failures.
+The SO-101 arm must pick a vial lying on a mat and place it upright in a four-hole rack. The printed rack is approximately 12 × 12 × 7.9 cm; its holes are 45 mm wide. The task varies the vial's start position and heading. The camera estimates vial and rack poses, while joint encoders provide arm state. A trial counts as placed when the vial is released, upright, still, and within 1.5 cm of the target slot, with its lower end at least 3 cm inside; the rack must not move beyond the task tolerance.
 
-= Method: Shared Sim2Real2Sim Framework
+The simulation is built in MuJoCo @todorov2012mujoco and includes the SO-101 geometry, gripper, mat, vial, and rack. For behavior cloning, a scripted pick-and-place expert generates joint-target demonstrations. The policy receives a compact state vector rather than raw images. In the real-arm view used for evaluation, joint readings are quantized, object pose comes from noisy camera detections, and the held vial is estimated with a fixed gripper-relative model. This abstraction makes policy comparisons tractable but cannot represent every physical effect, especially changes in calibration and object seating between grasps.
 
-We train policies in simulation, test them on the SO-101, and record the outcomes. We recreate selected failures in simulation and use variations of those scenes for further training. We then test whether this helps on similar failures and how it affects performance on ordinary test scenes (Figure 1).
+== From demonstration to autonomous hardware
 
-#report-figure("figures/sim2real2sim-loop.png", [Shared Sim2Real2Sim loop. Hardware outcomes guide later simulation training. Each task uses a different policy and failure signal.], width: 75%) <fig-1>
+The project first trained a behavior-cloned policy in simulation and tested it through the real-arm observation model. An early copy scored 67% on 200 validation scenes in this view, compared with 86.5% under true simulator state. Adding a 5 mm position and 3° orientation detection error reduced success further. These evaluations showed that sensing and the grasp itself were major sources of loss before failure-guided training began.
 
-== Shared comparison
+The real system evolved through camera calibration, wrist-camera and rack observations, automated trial logging, and a preview step that predicts whether a planned placement should work. The robot achieved autonomous placements, including its first camera-detected rack placement. Yet real outcomes varied with vial heading, mat position, and arm alignment. A successful pick did not guarantee an accurate release: later sessions showed the vial could land centimeters from the target even when the predicted pose was close.
 
-Each condition adds the same amount of simulation training: A uses randomly chosen scenes, B uses variations of simulated failures, and C uses variations of physical failures. Comparing B and C helps show whether hardware failures provide useful training examples. We test on both random scenes and scenes based on failures.
+  #report-figure("figures/pick-and-place.png", [An early fully automatic vial pick-and-place. The camera identifies the vial and rack and evaluates the final placement.], width: 78%) <fig-vial>
 
-== Task-specific setups
+= Failure-guided simulation training
 
-=== Tube placement
+== Logging and triage
 
-The arm lifts a 50 mL tube from a mat and places it upright in a four-hole rack (12×12×7.9 cm; 45 mm holes). We vary the tube's starting position and angle. A camera estimates the tube and rack positions; joint encoders track the arm.
+Each physical attempt records the initial scene, camera observations, policy inputs, joint trace, preview, and outcome label. The labels distinguish a missed grasp, a dropped vial, a placement outside the target, and a successful placement. A replay system reconstructs the logged scene in simulation and tests whether the current policy would fail under the modeled conditions. This triage separates likely policy weaknesses from a sim-to-real gap: a replay that succeeds while the real attempt fails suggests an unmodeled physical or calibration effect.
 
-A scripted expert provides examples for behavior-cloning training (learning from demonstrations). In simulation, the “real-arm view” mimics camera estimates and the arm's rounded joint readings. We compare random scenes with variations of simulated and selected hardware failures.
+The first broad failure analysis replayed 49 logged scenes with the real arm's measured tip-position error. The original policy succeeded on 13; three retrained policies succeeded on only two or four scenes each. This is evidence that those failures were not simply missing policy examples. The known tip error was enough to defeat the behavior, so retraining the same nominal geometry could not repair it.
 
-=== Sling puck
+== Matched training conditions
 
-_Board and task._ The arm plays on a moopok Fast Sling Puck board (size M; 33.5×18.5 cm play area) with a 34 mm gate. Each side starts with five 25.4 mm pucks. The band launches pucks almost straight, so a shot passes through the gate only when launched within 4.3 mm of its center. A shot's threat is therefore known at launch.
+For the first controlled comparison, all policies start from the same slow baseline and receive 1,500 additional attempted demonstration scenes. Condition A samples uniformly from the task distribution. Condition B samples variations of the policy's simulated failures. Condition C varies selected real failures that replay triage classified as policy weaknesses or borderline cases. Each condition trains three behavior-cloning copies; the best copy is selected on its own validation set. The comparison then evaluates all chosen policies on shared test sets in the real-arm view.
 
-_Opponent model._ A scripted opponent reloads, places, pulls, holds, then releases, taking about 1.2 s per shot. Reload takes 0.6 ± 0.2 s; the hold lasts 0.05–0.3 s; puck speed is 1–3 m/s. Half of its shots are threats aimed within the gate; misses are at least 6 mm off center. While aiming, hand position $h_x$ is
+For each logged failure, the scene generator preserves the task structure and perturbs the vial and rack poses near the observed configuration. The scripted expert labels the resulting scenes, which become additional demonstrations. This keeps the learning method fixed and changes where its training examples come from. Because the expert itself has limits, scenes where it cannot complete the task may yield no useful demonstration; the different conditions consequently retain different numbers of examples.
 
-$ h_x = tau x_"launch" + (1 - tau) x_"decoy" #text(",") $
+== Modeling the real-arm gap
 
-where $x_"decoy"$ is drawn from the same distribution as the launch position. The tell strength $tau in [0, 1]$ controls how much the hand reveals: $tau = 0$ hides the target, while $tau = 1$ points directly to it. Camera measurements have 5 mm noise.
+The replay experiments were also used to test whether adding a more realistic servo model was sufficient to explain hardware failures. Logs from 44 episodes across five sessions showed a loop operating at roughly 50–60 Hz. The policy call took less than a millisecond, and the camera frame was typically 17 ms old. The dominant timing difference came from the servos: real joints began responding one to three steps after a command and then closed only 14–32% of the remaining target gap per step. The simulated arm reached a new target in one step. A fitted model represented lag and gravity sag; later tests also added per-joint dead time.
 
-_Inputs and actions._ Every 0.1 s, the controller chooses to block, sling, or hold. Its 20 inputs include the incoming puck's position and speed (available after a 50 ms camera delay), hand position and speed, arm state and time remaining, whether the gate is covered, puck counts, whether its own puck is moving, and match time. The score is +1 for each puck sent, −1 for each received, and +5/−5 for a win/loss. Matches last at most 60 s.
+These timing changes did not by themselves close the replay gap. With the measured tip-position error, the fitted servo model agreed with the real outcome on 33 of 49 scenes, and the refitted dead-time model on 35. Because 40 of the 49 real attempts failed, raw agreement overstates predictive quality; balanced across successes and failures, the models were near a coin flip. The replay also often failed at the rack even when the real robot had missed the grasp. This prompted direct measurement of the arm's error relative to the camera near the vial.
 
-The simulation tests whether timing and hand position can help the SO-101 choose when to block, sling, or hold against the scripted opponent. Puck detection has only been tried on still images. TODO: track moving pucks and the opponent's hand, measure the real arm's timing, and test whether match results improve the simulation.
+At the measured vial location, the arm's estimated tip was about 2.3 cm forward and 3.0 cm left of the camera's vial estimate. Adding this constant camera-relative offset changed which stage failed in replay, making more real missed grasps appear as simulated grasp failures. But the same fixed shift caused failures on many scenes that had succeeded on hardware. Measurements at mat corners showed sideways error varying by about 2.5 cm across the workspace. A single global correction could not represent that spatial variation. These diagnostics motivated per-location calibration and continuous visual checks, rather than treating every physical failure as a policy data problem.
 
-=== Push puzzles
+== Later mixed-data round
 
-The arm pushes a T-shaped block through harder layouts, then places a second object inside it. It uses delayed, noisy camera estimates to move a rod held in its gripper. We measure final position and angle error. TODO: define how to recreate physical puzzle failures in simulation.
+The next round divided added scene generation between random scenes and failure variations. Its purpose was to prevent the loss of ordinary-scene performance seen in condition C while retaining focused practice. Comparisons included the original baseline, a uniform-only copy, simulated-failure training, and two real-failure runs. All were scored on the same random test, failure-derived sets, and tip-error replay set. The results are exploratory: the runs used selected checkpoints and the individual policy copies varied noticeably, so the most favorable cell should not be read as a stable estimate of expected performance.
 
-#report-figure("figures/push-puzzles.png", [Top: the four puzzles, L1 seen from above (blue: T; yellow: box; outlines: goals). Bottom: system overview; in training, simulation (dashed) replaces robot and camera.], width: 100%) <fig-5>
+= Results
 
-Policies are trained with PPO, a reinforcement-learning method, while varying object pose, contact, calibration, and camera errors. TODO: record and recreate hardware failures, then compare training on those failures with random scenes and simulated failures. Current results are from simulation only.
+== Simulation comparison
 
-= Experiments
+Table I reports the first matched comparison. Random test scenes were never used to generate or select the copies. The “selected failures” set contains new variations of the 15 real failures used by condition C; “all failures” contains variations of all 40 completed real failures. All evaluations use the same camera-and-encoder observation model.
 
-== Tube placement
-
-_Simulation._ In an early test, training on simulated failures increased success from 155/200 with place-v2 to 157/200 with place-v3. For the three-way comparison, we used a separate, slower baseline (policy-slow) and tested all four policies on the same scenes in each column of #link(<table-i>)[Table I].
-
-#report-table([Placement success (%) in simulation with the real-arm view], [
+#report-table([Placement success in the simulated real-arm view, first matched round], [
   #table(
-    columns: (auto, 1fr, 1fr, 1fr),
-    align: (left, center, center, center),
+    columns: (auto, 1fr, 1fr, 1fr), align: (left, center, center, center),
     stroke: none, inset: (x: 2pt, y: 1.5pt),
     table.hline(),
-    table.header([Training data], [Random #linebreak() test], [Selected #linebreak() failures], [All #linebreak() failures]),
+    table.header([Training data], [Random test\(400)], [Selected failures\(200)], [All failures\(200)]),
     table.hline(),
-    [Base only], [69.8], [38.5], [57.5],
-    [A. Uniform], [71.2], [34.0], [56.0],
-    [B. Sim failures], [71.8], [58.5], [66.5],
+    [Baseline], [69.8], [38.5], [57.5],
+    [A. Uniform scenes], [71.2], [34.0], [56.0],
+    [B. Simulated failures], [71.8], [58.5], [66.5],
     [C. Real failures], [61.5], [69.0], [73.0],
     table.hline(),
   )
-  The random test uses 400 unseen scenes. The other columns each use 200 new variations of the 15 selected or all 40 hardware failures.
-]) <table-i>
+  Values are percentages. The selected-failure and all-failure sets are separate fresh variations, each evaluated on 200 scenes.
+]) <table-vial-1>
 
-C scored 6.5 percentage points above B on variations of all hardware failures, but 10.3 points below B on random scenes. Some test scenes were related to failures used to train C, so these results show performance near familiar failures. The policies also used different numbers of retained demonstrations, which complicates attributing the change to scene selection alone.
+Condition C exceeds the baseline by 15.5 percentage points on variations of the selected failures and by 15.5 points on variations of all completed failures. It also exceeds the uniform-only condition by 17 and 17 points on those sets, respectively. On random scenes, however, C falls to 61.5%, 8.3 points below the baseline and about 10 points below A and B. These results show specialization around failure neighborhoods, alongside a cost in general performance.
 
-_Exploratory follow-up._ We split additional scenes between random samples and variations of 20 hardware failures. In one run, this policy scored 76.5% versus 59.0% for its baseline on failure variations, and 68.75% versus 69.75% on random scenes. The failure set changed between runs, so each policy is compared only with its own baseline.
+The checkpoint was selected using validation that included variations of the failures it had been trained around. This creates a modest selection advantage on the selected-failure set. The all-failure set is a broader check, although it includes the selected cases. Scene-level paired outcomes are available in the experiment record; percentages alone do not establish statistical significance between policies.
 
-_Physical trials._ #link(<fig-2>)[Fig. 2] shows an early autonomous placement. Later, policy-slow used camera measurements of wrist markers before grasping and releasing to correct gripper position. On November 25, it placed 4 of 6 plain tubes and missed both marked tubes. After a power cycle shifted the arm's alignment, all 7 attempts failed. These trials show sensitivity to calibration and predate the A/B/C comparison.
+The second round supplies a useful check on the mixture idea. In its common comparison, the all-failure performance was 59.0% for the baseline, 57.0% for uniform-only, 61.5% for simulated-failure training, and 76.5% for the selected mixed real-failure policy. On the random test set, the same mixed policy scored 68.8%, near the 69.8% baseline. Its performance was 85.5% on the selected real-failure subset, compared with 53.0% for baseline. Another mixed real-failure run scored 51.5% on that subset and 61.5% on all failures, highlighting substantial copy-to-copy and run variation. Thus the round is encouraging, not conclusive evidence that a 50/50 mixture reliably solves the tradeoff.
 
-_Calibration error._ We replayed 49 logged scenes in simulation with the measured gripper-position error. The base policy succeeded 13 times; A succeeded twice, and B and C four times each. None of the retrained policies matched the base policy under this error.
-
-#report-figure("figures/pick-and-place.png", [First fully automatic real pick-and-place (place-v3). The webcam located the rack and the tube and judged the outcome (cap 0.6 cm from the slot center).], width: 85%) <fig-2>
-
-== Sling puck
-
-_Setup._ Each policy plays 400 matches against the same scripted opponent, using paired random seeds. We report win/loss rates with 95% confidence intervals, average puck difference with a 95% confidence interval, and threats conceded while the arm is away from the gate. The five rules are: _always block_; _greedy sling_ whenever possible; _reload_, which slings only while the opponent reloads (hand more than 1 cm toward center from its band line); _tell_, which also slings during aiming when $abs(h_x)$ \> 6 mm, suggesting a miss; and _oracle reload_, which uses the opponent's true phase. We vary how much the hand reveals the launch position ($tau$), remove hand inputs, and change robot timings. Each run records its settings, version, seed, and git hash.
-
-_Results._ #link(<table-ii>)[Table II] shows why the reload rule struggles: a sling leaves the gate open for 3.1 s, while the opponent reloads in about 0.6 s. Even with the true opponent phase, this rule loses 61% of matches. The tell rule raises wins from 4% to 12%, but covers only one of the roughly 2.5 shots arriving during a sling. Because the first player to run out of pucks loses, matches favor firing quickly: greedy slinging wins most often, and halving the robot's timing makes every rule that slings win all matches. Always block draws at the 60 s limit. In simulation, a hand-based detector labels more than 98% of pull and hold frames as aiming. MuJoCo runs keep all pucks on the board, with speeds below 6 m/s. Forty-nine unit tests cover the board, scoring, timing, and scene.
-
-#report-table([Scripted selectors against the scripted opponent (400 paired matches, τ = 0.8, placeholder timings†)], [
+#report-table([Second-round common comparison, selected policies (% success)], [
   #table(
-    columns: (auto, auto, auto, 1fr, auto),
-    align: (left, center, center, center, center),
+    columns: (auto, 1fr, 1fr, 1fr, 1fr), align: (left, center, center, center, center),
     stroke: none, inset: (x: 2pt, y: 1.5pt),
     table.hline(),
-    table.header([Selector], [Win (%) #linebreak() \[95% CI\]], [Loss #linebreak() (%)], [Sent − received #linebreak() \[95% CI\]], [Conceded #linebreak() while away],),
+    table.header([Policy], [Random\(400)], [Selected failures\(200)], [All failures\(200)], [Tip-error scenes\(71)]),
     table.hline(),
-    [always block], [0 \[0, 1\]], [0], [+0.0], [0],
-    [greedy sling], [34 \[29, 38\]], [18], [+1.1 \[+0.8, +1.5\]], [20],
-    [tell rule], [12 \[9, 16\]], [44], [−1.7 \[−2.1, −1.4\]], [19],
-    [reload rule], [4 \[3, 6\]], [64], [−3.3 \[−3.6, −3.0\]], [17],
-    [oracle reload∗], [4 \[2, 6\]], [61], [−3.3 \[−3.6, −3.0\]], [17],
+    [Baseline], [69.8], [53.0], [59.0], [19.7],
+    [Uniform only], [71.2], [52.0], [57.0], [11.3],
+    [Sim failures + random], [70.5], [51.5], [61.5], [31.0],
+    [Real failures + random], [68.8], [85.5], [76.5], [28.2],
     table.hline(),
-)
-  † Timings of Sec. IV-C; first empty side wins. ∗ Reload rule given the opponent’s true phase (privileged). Win: Wilson interval; puck difference: Student-t interval. “Conceded while away”: threats per match that passed while the arm was away from the gate.
-]) <table-ii>
+  )
+  The last row is the selected copy from the second mixed real-failure run. A separate run scored 68.8%, 51.5%, 61.5%, and 30.9% on these respective sets.
+]) <table-vial-2>
 
-These results use placeholder timings. The tell, reload, and greedy rules won 12%, 4%, and 34% of matches, respectively. Time away from the gate limits the slower strategies. TODO: measure the physical arm's timing and compare these predictions with real matches.
+The mixed real-failure copy also improved on the modeled tip-error set compared with baseline (28.2% versus 19.7%). Yet all policies performed poorly there, and the sample contains only 71 scenes. It does not establish that failure training compensates for calibration drift. The comparison's largest gains occur on scenes near the observed failures, which is consistent with targeted practice.
 
-== Push puzzles
+== Physical-arm outcomes and calibration
 
-Across 1,000 test simulations with combined modeled errors, success was 98.1% for Push-T, 69.8% for the gate puzzle, 91.1% for two-object pushing, and 82.6% for docking. Blocking the side camera view alone reduced Push-T success to 76.4%. TODO: test the error model and policies on the physical arm.
+The physical work established that the system could execute the full task autonomously. On October 20, a camera-detected rack and camera-based outcome check accompanied the first fully automatic placement. In a later six-attempt batch, four plain vials were placed and two marked vials were missed. After a power cycle shifted the arm's alignment, seven subsequent attempts failed. These small batches are demonstrations of capability and sensitivity, not a controlled estimate of success rate.
 
-#report-table([Success rate (%) on 1,000 unseen scenes], [
-  #table(
-    columns: (auto, 1fr, 1fr),
-    align: (left, center, center),
-    stroke: none, inset: (x: 2pt, y: 1.5pt),
-    table.hline(),
-    table.header([Puzzle], [No added errors], [All errors†],),
-    table.hline(),
-    [L0: Push-T], [99.0], [98.1],
-    [L1: gate∗], [90.6], [69.8],
-    [L2: two objects], [95.5], [91.1],
-    [L3: assembly], [90.0], [82.6],
-    table.hline(),
-    [One error at a time], [L0], [L3 dock],
-    table.hline(),
-    [Mat height not modeled], [72.1], [75.8],
-    [Calibration ≤2° / latency 200–300 ms], [95.1 / 92.2], [78.7 / 83.1],
-    [Arm occlusion, side / back-wall camera], [76.4 / 99.1], [65.0 / 96.8],
-    table.hline(),
-)
-  † Calibration ≤1°, backlash ±0.5°, friction 0.2–0.9, latency 0–150 ms. ∗ Trained without hardware errors. L3 dock is the docking skill (97.0% without added errors).
-]) <table-iii>
+The later trial ledger identifies aim error as position-dependent: grasps could miss by 1–3 cm, with different offsets across regions of the mat. A fixed correction tuned on one side did not transfer to the other. Release placement also scattered by centimeters across grasps, far larger than the rack's approximately 7 mm radial tolerance. The arm's joint readings and camera estimates did not fully capture servo compliance, wrist pose, or the vial's seating in the jaws. A subsequent gripper-tip marker experiment and live correction work addressed parts of this sensing problem, but do not make the training comparison a physical-policy test.
+
+Accordingly, the failure-guided policies in Tables I and II were evaluated in simulation. The evidence does not show that either learned policy outperforms the baseline on the real arm. Rather, hardware failures identify two distinct engineering targets: policy weakness that may benefit from targeted scenes, and calibration or contact mismatch that needs better measurement or a more faithful model.
+
+== What the experiments establish
+
+The results support three restrained conclusions. First, real failure scenes can identify under-covered configurations: the baseline's simulated success was lower on failure-derived scenes than on random scenes, and policies trained on failure variations improved on those neighborhoods. Second, focusing all additional data on failures risks reducing broad performance, so random scenes remain useful. Third, physical calibration errors can dominate the effect of additional policy training: retraining copies did not fix replayed scenes with the measured tip offset.
+
+The scene-count denominator also matters. Each condition attempted 1,500 added expert demonstrations, but the number retained after the expert's success filter differed. In the first round, uniform training kept 1,041 scenes, simulated-failure training 538, and real-failure training 899. This means the experiment compares practical pipelines with matched attempts and compute, not identical final dataset sizes. The strong condition C result despite fewer retained examples is consistent with better targeting, but differences in scene difficulty and label availability remain potential explanations.
+
+Another caution is checkpoint selection. Each condition trained three copies and kept its best validation checkpoint. This is a reasonable engineering choice for deploying one model, but it makes the selected-copy comparison optimistic about each condition and hides the distribution across seeds. The second round reinforces the concern: two policies from the same mixed real-failure approach differed by 34 percentage points on the selected-failure set. A follow-up should report every seed, select with a validation distribution separate from training failures, and reserve a final failure set for evaluation.
+
+The failure examples themselves also change over time. The first round began with a policy and physical setup that had just been instrumented for systematic logs. Subsequent work changed camera checks, calibration procedures, and gripper-tip measurements. A failure set therefore describes both the learned behavior and the hardware configuration at the time of collection. Reusing these scenes can improve that particular operating regime, but continued deployment should refresh the failure set after major calibration or mechanical changes.
+
+The mixture result is consistent with combining targeted and broad coverage, but it needs replication across more independent training seeds and checkpoint selection procedures. The task's own expert also limits the demonstrations available in hard scenes. Better approaches may improve the expert, use reinforcement-learning fine-tuning, or add visual correction near grasp and release. Each requires a new controlled comparison before attributing physical gains to failure-guided training.
+
+= Limitations
+
+This is a single arm, object, and rack configuration. The main comparison uses a small number of behavior-cloning copies and selects one checkpoint per condition. Training conditions retain different numbers of demonstrations because the expert does not succeed on every sampled scene. Reported scene-wise rates are useful for locating effects, but the experiment does not provide a replicated estimate across policies, hardware sessions, or users.
+
+Failure scenes are not independent of the physical trials that motivated them. The selected failure test has a selection advantage, and the all-failure set overlaps with it. The random test is held out from training and model selection, but it represents the same task distribution and does not test a new object or workspace. The camera-and-encoder view is a modeled approximation. The tip-error replay set measures one known calibration effect but omits other possible sources such as changing vial pose in the gripper, compliance, and rack movement.
+
+Finally, physical trial counts are small and settings changed between sessions as the team repaired calibration, mounts, and vision. The counts document the engineering trajectory; they should not be pooled into a single success rate. A stronger hardware study would freeze calibration and policy, randomize vial poses, preregister success criteria, and compare policies in paired trials on the same scenes.
+
+== Implications for a stronger evaluation
+
+A direct next experiment would use a factorial design with policy training condition and calibration state as separate factors. First, train several copies using uniform scenes, failure scenes, and a fixed mixture, keeping the total retained demonstration count equal. Evaluate all copies on shared random scenes and two disjoint failure sets: one sampled near training failures and one derived from later, unseen failures. This would distinguish local adaptation from a general increase in placement skill. Report per-seed rates and paired scene differences, not only the best checkpoint.
+
+Second, measure the hardware's pose error over a grid spanning the mat and at multiple wrist orientations. The existing readings show that a single constant offset is inadequate. A spatial correction map or a camera observation of the gripper immediately before grasp and release can then reduce this error. The physical comparison should freeze this calibration, use the same vial poses across policies, randomize trial order, and log failures with the same labels as the simulation. This would test whether an improvement transfers to the real arm rather than merely making the simulation agree with a selected set of outcomes.
+
+Third, evaluate physical outcomes at the scale needed to resolve the observed differences. Small batches of six or seven trials are useful for diagnosing a sudden offset but cannot reliably distinguish policy performance. A larger paired set, with confidence intervals and a predeclared placement criterion, would allow a meaningful comparison. If a run produces a calibration shift or a mechanical fault, it should be reported as a changed hardware condition instead of folded into the policy's score.
+
+Finally, the demonstration expert should be strengthened where it fails to generate successful labels. The first failure loop retained only 538 of 1,500 attempted scenes for simulated failures, compared with 899 for real failures and 1,041 for uniform scenes. A teacher that can recover from partial grasps or correct the vial's pose near the rack could provide supervision for more difficult variations. Reinforcement learning or short-horizon visual correction may also help, but these should be tested as distinct changes so their effects are not conflated with where scenes were sampled.
 
 = Conclusion
 
-Training on variations of hardware failures improved simulated placement near those failures, but reduced success on random scenes. A later run that mixed random scenes with failure examples narrowed this gap, though the result is preliminary. Whether either change helps on the physical SO-101 remains unknown. The other simulations point to practical limits: the sling-puck arm leaves the gate open while firing, and camera occlusion harms pushing. Hardware tests can show whether these failures need more training, recalibration, or a change to the setup.
+We studied failure-guided training for vial placement with a low-cost SO-101 arm. In simulation, variations of real failures substantially improved success near failure-derived scenes, while an all-failure training condition reduced random-scene performance. A later mixed-data round produced one promising policy that retained near-baseline random performance and improved on failure scenes, but run variation makes this evidence preliminary. Physical trials demonstrated autonomous placement and exposed calibration errors large enough to mask policy improvements. The practical lesson is to keep both broad and targeted training scenes, while measuring and correcting the physical arm's pose error independently. Future work should repeat the mixed comparison across seeds and evaluate frozen policies in paired hardware trials after calibration is stabilized.
 
 #if sys.inputs.at("format", default: "paged") == "html" {
   bibliography("refs.bib", style: "ieee")
