@@ -57,7 +57,7 @@ Fail2Progress uses real failure logs and Stein variational inference to generate
 
 == Task and simulator
 
-We use an SO-101 with LeRobot @cadene2024lerobot, a wall camera, and a wrist camera. The physical task uses a printed rack measuring 12 × 12 × 7.9 cm with four holes. The arm has five positioning joints and one moving jaw. In MuJoCo @todorov2012mujoco, we model the arm, the camera mount, the mat, the vial, and the rack. The simulated rack uses octagonal openings in place of the round holes. For random layouts we vary the vial position and heading, rack position and yaw, and target hole. We keep the vial center within 26 cm of the base axis, limit rack yaw to ±5°, and place the target hole 22 to 31 cm from the axis. We reject layouts where the vial lies too close to the rack. @fig-placement shows the sequence on hardware.
+We use an SO-101 with LeRobot @cadene2024lerobot and a fixed wall camera. A wrist camera stays mounted on the gripper from earlier setup work, but the policy does not use its images. The physical task uses a printed rack measuring 12 × 12 × 7.9 cm with four holes. The arm has five positioning joints and one moving jaw. In MuJoCo @todorov2012mujoco, we model the arm, the camera mount, the mat, the vial, and the rack. The simulated rack uses octagonal openings in place of the round holes. For random layouts we vary the vial position and heading, rack position and yaw, and target hole. We keep the vial center within 26 cm of the base axis, limit rack yaw to ±5°, and place the target hole 22 to 31 cm from the axis. We reject layouts where the vial lies too close to the rack. @fig-placement shows the sequence on hardware.
 
 #report-figure("figures/pick-and-place.png",
   [An autonomous placement on the SO-101. The arm approaches the lying vial, grasps it, carries it upright, and releases it into the target hole.],
@@ -66,9 +66,11 @@ We use an SO-101 with LeRobot @cadene2024lerobot, a wall camera, and a wrist cam
 
 == Expert demonstrations and policy
 
+We first trained with PPO from a shaped reward. Across ten runs of up to 80 million steps, the best policy placed only 10–12% of 50 validation scenes. The policies learned to grip, lift, and align the vial over the slot, then hovered or parked instead of inserting it. PPO fine-tuning also eroded a cloned policy, from 80% to 46%. We therefore train by behavior cloning alone.
+
 The scripted expert uses inverse kinematics to approach the vial from above, grip it near the cap, raise it clear of the mat, then rotate and carry it to the slot. The expert lowers the vial before opening the jaw. Early trials in simulation showed the wrist camera mount pressing down on the rack during insertion. We chose the wrist orientation that puts the mount above the vial and set the release height to 3 cm above the slot floor. On separate validation sets, camera mount contact fell from 58% to 6% (100 scenes), while placement fell from 77% to 66% (400 scenes). We used the revised policy, called #raw("policy-slow"), as the baseline.
 
-The baseline demonstrations use the simulator state. We add noise to the executed joint increments and record the expert's intended action so the clone sees small deviations from the planned trajectory. We keep only demonstrations that complete the placement. This left roughly 3,600 demonstrations out of 5,000 attempted for the baseline. Each episode runs for up to 840 steps, or 14 seconds at 60 Hz. The actor takes 31 inputs, including joint angles and velocities, estimates of the gripper tip and vial pose, the slot position, relative positions, and elapsed episode fraction. This last input tells the clone when to resume movement after a pause. Two hidden layers of 256 units produce six normalized joint target increments, capped at 0.05 rad per step. We fit the actor with mean squared error on the expert actions for 100 epochs using Adam, with batches of 512 and a learning rate of 0.001.
+The baseline demonstrations use the simulator state. We add noise to the executed joint increments and record the expert's intended action so the clone sees small deviations from the planned trajectory. We keep only demonstrations that complete the placement. This left roughly 3,600 demonstrations out of 5,000 attempted for the baseline. Each episode runs for up to 840 steps, or 14 seconds at 60 Hz. The observation has 37 values: joint angles and velocities, estimates of the gripper tip and vial pose, the slot position, relative positions, the previous action, and elapsed episode fraction. The episode fraction tells the clone when to resume movement after a pause. The actor drops the six-value previous action, which led an earlier clone to repeat its last action instead of tracking the vial, so the network sees 31 inputs. Two hidden layers of 256 units produce six normalized joint target increments, capped at 0.05 rad per step. We fit the actor with mean squared error on the expert actions for 100 epochs using Adam, with batches of 512 and a learning rate of 0.001.
 
 == Camera observations and gripper correction
 
@@ -156,15 +158,15 @@ On November 25, the baseline placed four of six plain vials and zero of two mark
     table.hline(),
     [Dec. 3], [Baseline], [5 / 10],
     [Dec. 3], [Round 2 C], [5 / 9],
-    [Dec. 7], [Round 2 C, partial pan correction], [2 / 4],
-    [Dec. 7], [Round 2 C, further pan correction], [6 / 8],
+    [Dec. 7], [Round 2 C, pan offset −6.4°], [2 / 4],
+    [Dec. 7], [Round 2 C, pan offset −12.2°], [6 / 8],
     [Dec. 8], [Round 2 C, demo], [0 / 1],
     [Dec. 10], [Round 2 C, demo], [4 / 11],
     table.hline(),
   ),
 ) <tbl-hw>
 
-The denominators count completed first attempts. They exclude retries, preview skips, guard stops, and equipment interruptions. After the December 7 calibration changes, the same round 2 policy placed six of eight vials. All four failures from that day still placed in at least eight of ten nearby replays. One vial was grasped close to the cap, leaving its lower end too low to clear the rack on the planned path. The tracker assumed the nominal grip and did not account for that shift. The later demo sessions had successful previews for the completed runs, yet the arm still missed grasps.
+The denominators count completed first attempts. They exclude retries, preview skips, guard stops, and equipment interruptions. On December 7 the sideways correction at the grasp jumped to about 5 cm. Refitting the shoulder pan offset moved it by 12.2°, close to one 14.4° spline tooth, so the pan servo horn had most likely slipped. With half of that correction (−6.4°) the arm still sat 2.5–3 cm off and placed two of four. After the full correction, the same round 2 policy placed six of eight vials. All four failures from that day still placed in at least eight of ten nearby replays. One vial was grasped close to the cap, leaving its lower end too low to clear the rack on the planned path. The tracker assumed the nominal grip and did not account for that shift. The later demo sessions had successful previews for the completed runs, yet the arm still missed grasps.
 
 == Diagnosing the remaining gap
 
@@ -176,11 +178,19 @@ The real control loop ran at about 50–60 Hz. Logs from 44 episodes showed that
 
 Putting a measured camera bias into the replay made 17 of 26 real grasp failures fail at the grasp stage in simulation, up from three. It also caused eight of the nine real successes to fail. Touch measurements near opposite mat corners differed by about 2.5 cm sideways. A constant correction can shift the dominant failure from release to grasp without explaining which positions are difficult. Future replays need measurements across the workspace and at both wrist orientations used for grasp and release.
 
+== Other directions
+
+We also tried several other directions, none of which reached a controlled comparison. A SmolVLA model fine-tuned on 50 teleoperated demonstrations placed two of two vials on November 19. It maps pixels to raw joint readings, so it does not depend on our arm calibration. A language model controller shown one demonstration placed one of six vials. Reading the wrist board continuously during motion grasped once in five attempts, because the cloned policy could not follow a target that changed mid-run. Training with the fitted tip error and cloning a re-planning expert both failed to beat #raw("policy-slow") in simulation. Two further tasks stayed largely in simulation. A Push-T policy was trained with PPO under modeled errors but never ran on the arm. A sling puck policy shot pucks through the divider gap on the arm, but rarely: the simulated band held the puck more firmly than the real one, and the detector mistook the gripper for the puck.
+
 = Discussion and Conclusion
 
 In this task, a selected policy trained around real failures improved on nearby layouts in simulation. The advantage did not hold across five training seeds after the replay was corrected. The source of the additional scenes was only one factor. The expert completed fewer demonstrations on some layouts, the original dataset remained the bulk of the training data, and the failure tests included variations of the same logged cases used to guide training. To measure generalization to new failures, we would collect a later set of failures for testing and match the number of retained demonstrations across conditions.
 
+The replay was most useful as a diagnostic. Most real failures placed in simulation, which pointed to the arm rather than the policy: the tip error measured by the gripper check and the slipped pan horn. Correcting them, not retraining, preceded our best hardware session.
+
 The SO-101 placed vials autonomously with both the baseline and the round 2 policy. The hardware trials leave their relative performance open because layouts, calibration, and trial selection changed. A direct comparison would repeat marked layouts with both policies in randomized order under one calibration, and record preview skips alongside placements and failures. The same trials could test whether measuring the gripper closer to the mat and the rack improves placement with either policy.
+
+The project changed in several ways from our proposal. The proposal planned planar pushing of six objects, chosen to keep the gripper out of the critical path. We ran out of time to carry the pushing and sling puck tasks through the loop, so the study uses vial placement and its grasp-dependent failures. Placement is pass or fail at the slot, so we report placement rates instead of the proposed continuous pose error. With 15 to 22 source failures per round, we perturbed each logged layout instead of fitting a density model, and we adapted only vial pose, rack pose, and target hole rather than object identity, approach direction, and clutter. We ran two training rounds and a five-seed comparison, not three full cycles. The planned 60 interleaved hardware trials per condition did not happen: calibration repairs used much of the lab time, so the A, B, and C comparison is in simulation only. As proposed, we did not adapt dynamics from failures, and studied the measured tip error separately through replay.
 
 The project repository contains the #link("https://github.com/CS6341-Robotics-Group5/so101-rl/tree/21cfab674cfeb9e6313e5510cfaa622583630903/lift_and_place/failure_loop/results")[first two rounds], the #link("https://github.com/CS6341-Robotics-Group5/so101-rl/blob/e68cb3fbf5bbdb0e1ba521db8af417257c31260a/lift_and_place/failure_loop/results/compare_20261204-000852.json")[five-seed results by scene], and the #link("https://github.com/CS6341-Robotics-Group5/so101-rl/blob/e68cb3fbf5bbdb0e1ba521db8af417257c31260a/docs/real-ledger.md")[hardware trial ledger].
 
